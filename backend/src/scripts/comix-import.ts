@@ -512,14 +512,15 @@ function saveCheckpoint(cp: Checkpoint): void {
 // End-to-end signing verification: pull a real hid from the unsigned list,
 // then sign + fetch its chapters. Catches stale signers / rotated bundles
 // that a synthetic 'test' hid wouldn't surface.
+//
+// Uses api() (apiFetch) for the list call — bare fetch() bypasses proxy and
+// gets 403 from server IPs that Cloudflare flags as datacenter traffic.
 async function healthCheck(): Promise<boolean> {
   const MAX_RETRIES = 3;
   const BACKOFF = [2000, 4000, 8000];
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
     try {
-      const listRes = await fetch(`${BASE}/manga?limit=1&page=1`);
-      if (!listRes.ok) throw new Error(`list endpoint API ${listRes.status}`);
-      const list: any = await listRes.json();
+      const list = await api<any>('/manga?limit=1&page=1');
       const sample = list?.result?.items?.[0];
       if (!sample?.hid) throw new Error('list returned no items');
 
