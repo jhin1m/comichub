@@ -128,6 +128,19 @@ async function fetchPageWithRetry(path: string): Promise<any> {
   throw lastErr!;
 }
 
+// Comix.to flipped pagination shape on 2026-05-22:
+//   old: result.pagination { current_page, last_page }
+//   new: result.meta       { page,         lastPage  }
+// Read either — tolerates a future flip back without breaking imports.
+function readPagination(result: any): { page: number; lastPage: number } | null {
+  const p = result?.meta ?? result?.pagination;
+  if (!p) return null;
+  const page = p.page ?? p.current_page;
+  const lastPage = p.lastPage ?? p.last_page;
+  if (typeof page !== 'number' || typeof lastPage !== 'number') return null;
+  return { page, lastPage };
+}
+
 function normalizeStatus(status?: string): string {
   if (status === 'releasing') return 'ongoing';
   if (status === 'finished') return 'completed';
@@ -424,10 +437,8 @@ async function importChapters(
       }
     }
 
-    const pagination = data.result?.pagination;
-    hasMore = pagination
-      ? pagination.current_page < pagination.last_page
-      : false;
+    const pagination = readPagination(data.result);
+    hasMore = pagination ? pagination.page < pagination.lastPage : false;
     page++;
   }
 
@@ -605,8 +616,8 @@ async function main() {
       console.log(`  Page ${page}: empty, stopping.`);
       break;
     }
-    const pagination = data.result?.pagination;
-    const totalPages = pagination?.last_page ?? '?';
+    const pagination = readPagination(data.result);
+    const totalPages = pagination?.lastPage ?? '?';
     console.log(`\n  Page ${page}/${totalPages}: ${items.length} items`);
 
     if (DRY_RUN) {
@@ -674,8 +685,8 @@ async function main() {
     cp.lastCompletedPage = page;
     if (!DRY_RUN) saveCheckpoint(cp);
 
-    if (pagination && page >= pagination.last_page) {
-      console.log(`  Reached last page (${pagination.last_page}).`);
+    if (pagination && page >= pagination.lastPage) {
+      console.log(`  Reached last page (${pagination.lastPage}).`);
       break;
     }
   }
