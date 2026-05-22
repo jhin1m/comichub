@@ -39,8 +39,10 @@ const HOMEPAGE = 'https://comix.to/home';
 const UA = 'Mozilla/5.0';
 
 // Vite layout: <script type="module" src=".../assets/build/<hash>/dist/main-<id>.js">
+// Accept BOTH absolute (https://comix.to/assets/...) and relative (/assets/...) —
+// Comix flipped to relative on 2026-05-22; tolerate either to survive a flip back.
 const MAIN_BUNDLE_RE =
-  /<script[^>]+src="(https:\/\/comix\.to\/assets\/[^"]+main-[^"]+\.js)"/;
+  /<script[^>]+src="((?:https:\/\/comix\.to)?\/assets\/[^"]+main-[^"]+\.js)"/;
 // Main bundle imports signer from sibling: import{...} from "./secure-<id>.js"
 const SECURE_IMPORT_RE = /from\s*["'](\.\/secure-[^"']+\.js)["']/;
 
@@ -61,11 +63,13 @@ async function discoverSecureBundleUrl(): Promise<string> {
       const mainMatch = html.match(MAIN_BUNDLE_RE);
       if (!mainMatch)
         throw new Error('Could not locate main bundle URL in homepage HTML');
-      const mainCode = await fetchText(mainMatch[1]);
+      // Normalize to absolute — regex now captures relative path too.
+      const mainUrl = new URL(mainMatch[1], 'https://comix.to/').toString();
+      const mainCode = await fetchText(mainUrl);
       const secMatch = mainCode.match(SECURE_IMPORT_RE);
       if (!secMatch)
         throw new Error('Could not locate secure module import in main bundle');
-      return new URL(secMatch[1], mainMatch[1]).toString();
+      return new URL(secMatch[1], mainUrl).toString();
     } catch (err: any) {
       lastErr = err;
       if (attempt < 2)
