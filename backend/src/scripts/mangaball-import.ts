@@ -22,6 +22,7 @@ import { ImportMappingService } from '@/modules/import/services/import-mapping.s
 import { ImportSource } from '@/modules/import/types/import-source.enum.js';
 import type { ImportService } from '@/modules/import/services/import.service.js';
 import type { DrizzleDB } from '@/database/drizzle.provider.js';
+import { bumpMangaOnChapterRelease } from '@/modules/manga/utils/manga-chapter-release.util.js';
 
 function parseSlug(raw: string): string {
   const m = raw.match(/title-detail\/([^/?#]+)/);
@@ -105,6 +106,11 @@ async function main(): Promise<void> {
         `[mangaball-import]   chapter ${r.externalId} FAILED: ${(err as Error).message}`,
       );
     }
+  }
+
+  if (newCh.length > 0) {
+    await bumpMangaOnChapterRelease(db as unknown as DrizzleDB, m.mangaId);
+    console.log(`[mangaball-import] bumped chaptersCount/lastChapterId/chapterUpdatedAt`);
   }
 
   const elapsed = ((Date.now() - start) / 1000).toFixed(1);
