@@ -214,11 +214,12 @@ function makeBrowserSandbox(): vm.Context {
 
 // ─── Signer load + cache ────────────────────────────────────────
 
-type SignerFn = (path: string) => string | null;
-type DecryptFn = (responseJson: any) => Promise<any>;
+type SignedConfig = { method: string; url: string; params: Record<string, any> };
+type SignFn = (path: string, query: Record<string, string | number>) => SignedConfig;
+type DecryptFn = (responseJson: any, signedConfig: SignedConfig) => Promise<any>;
 
 interface CachedSigner {
-  sign: SignerFn;
+  sign: SignFn;
   decrypt: DecryptFn;
   loadedAt: number;
 }
@@ -226,7 +227,7 @@ interface CachedSigner {
 let cached: CachedSigner | null = null;
 const SIGNER_TTL_MS = 60 * 60 * 1000; // 1 hour
 
-async function loadSigner(): Promise<{ sign: SignerFn; decrypt: DecryptFn }> {
+async function loadSigner(): Promise<{ sign: SignFn; decrypt: DecryptFn }> {
   if (cached && Date.now() - cached.loadedAt < SIGNER_TTL_MS) {
     return { sign: cached.sign, decrypt: cached.decrypt };
   }
@@ -302,18 +303,23 @@ async function loadSigner(): Promise<{ sign: SignerFn; decrypt: DecryptFn }> {
   const finalReqHandler = reqHandler as (cfg: any) => any;
   const finalRespHandler = respHandler as ((res: any) => any) | null;
 
-  // Wrap as a path-only signer: invoke handler with mock GET config and
-  // pull the `_` query param the bundle adds for whitelisted paths.
-  const sign: SignerFn = (path) => {
-    const cfg = { method: 'get', url: `/api/v1${path}`, params: {} };
+  // sign() runs the bundle's request interceptor and returns the FULL signed
+  // config. The bundle stashes per-request key material in VM closure state
+  // during this call, which respHandler reads back when decrypting the matching
+  // response — so the caller MUST pair sign(req) → fetch → decrypt(res, cfg)
+  // atomically (no other signed requests in between).
+  const sign: SignFn = (path, query) => {
+    const params: Record<string, any> = {};
+    for (const [k, v] of Object.entries(query)) params[k] = v;
+    const cfg = { method: 'get', url: `/api/v1${path}`, params };
     const out = finalReqHandler(cfg);
-    return out?.params?._ ?? null;
+    return out as SignedConfig;
   };
 
-  // Decrypt response: if payload is `{e: "<string>"}` shape, pipe through the
-  // captured axios response interceptor (it has vm-context access to the
-  // bundle's key derivation). For unencrypted responses, pass through.
-  const decrypt: DecryptFn = async (json) => {
+  // Decrypt response by invoking the captured response interceptor WITH the
+  // signedConfig from the matching reqHandler call — that config is what the
+  // bundle's VM closure uses to derive the per-request decryption key.
+  const decrypt: DecryptFn = async (json, signedConfig) => {
     const looksEncrypted =
       json &&
       typeof json === 'object' &&
@@ -326,7 +332,7 @@ async function loadSigner(): Promise<{ sign: SignerFn; decrypt: DecryptFn }> {
         status: 200,
         statusText: 'OK',
         headers: {},
-        config: {},
+        config: signedConfig,
       };
       const out = await finalRespHandler!(fakeAxiosResp);
       return out?.data ?? out ?? json;
@@ -360,18 +366,34 @@ export async function signUrl(
   path: string,
   query: Record<string, string | number> = {},
 ): Promise<string> {
+  const { signedPath } = await signRequest(path, query);
+  return signedPath;
+}
+
+// Atomic sign step: returns the signed URL path AND the SignedConfig the
+// bundle produced. Caller pairs this with decryptResponse() so the response
+// interceptor can re-derive the per-request key.
+export async function signRequest(
+  path: string,
+  query: Record<string, string | number> = {},
+): Promise<{ signedPath: string; signedConfig: any }> {
   const { sign } = await loadSigner();
-  const sig = sign(path);
+  const signedConfig = sign(path, query);
   const params = new URLSearchParams();
-  for (const [k, v] of Object.entries(query)) params.set(k, String(v));
-  if (sig) params.set('_', sig);
+  for (const [k, v] of Object.entries(signedConfig.params ?? {})) {
+    params.set(k, String(v));
+  }
   const qs = params.toString();
-  return qs ? `${path}?${qs}` : path;
+  return { signedPath: qs ? `${path}?${qs}` : path, signedConfig };
 }
 
 let signedFetchLastReq = 0;
 
 /** Sign + fetch a Comix.to API path. Returns parsed JSON. */
+// Mutex: serialize signed requests so reqHandler/respHandler closure state
+// doesn't get trampled by concurrent calls between sign and decrypt.
+let signedFetchLock: Promise<unknown> = Promise.resolve();
+
 export async function signedFetch<T>(
   path: string,
   query: Record<string, string | number> = {},
@@ -381,7 +403,29 @@ export async function signedFetch<T>(
     fetchTimeoutMs?: number;
   },
 ): Promise<T> {
-  const signedPath = await signUrl(path, query);
+  // Chain through mutex
+  const release: { resolve: () => void } = { resolve: () => {} };
+  const ticket = new Promise<void>((r) => (release.resolve = r));
+  const prior = signedFetchLock;
+  signedFetchLock = prior.then(() => ticket);
+  await prior;
+  try {
+    return await signedFetchInner<T>(path, query, opts);
+  } finally {
+    release.resolve();
+  }
+}
+
+async function signedFetchInner<T>(
+  path: string,
+  query: Record<string, string | number> = {},
+  opts?: {
+    throttleMs?: number;
+    jitter?: [number, number];
+    fetchTimeoutMs?: number;
+  },
+): Promise<T> {
+  const { signedPath, signedConfig } = await signRequest(path, query);
   const url = `https://comix.to/api/v1${signedPath}`;
 
   // Throttle (jitter wins over fixed throttleMs when provided)
@@ -420,5 +464,5 @@ export async function signedFetch<T>(
   // Comix added response encryption on 2026-05-22 — payload is {e: "<base64>"}
   // for chapter endpoints. decrypt() is a no-op for unencrypted shapes.
   const { decrypt } = await loadSigner();
-  return (await decrypt(raw)) as T;
+  return (await decrypt(raw, signedConfig)) as T;
 }
