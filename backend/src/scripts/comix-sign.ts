@@ -46,8 +46,14 @@ const MAIN_BUNDLE_RE =
 // Main bundle imports signer from sibling: import{...} from "./secure-<id>.js"
 const SECURE_IMPORT_RE = /from\s*["'](\.\/secure-[^"']+\.js)["']/;
 
+// Use proxy for bundle-discovery HTML/JS fetches too — server IPs hit CF 403
+// on https://comix.to/* (homepage + /assets bundle) just like the API does.
 async function fetchText(url: string): Promise<string> {
-  const res = await fetch(url, { headers: { 'User-Agent': UA } });
+  const fetchFn =
+    process.env.USE_PROXY === '1'
+      ? (await import('./proxy-fetch.js')).proxyFetch
+      : fetch;
+  const res = await fetchFn(url, { headers: { 'User-Agent': UA } });
   if (!res.ok) throw new Error(`fetch ${url} → ${res.status}`);
   return res.text();
 }
