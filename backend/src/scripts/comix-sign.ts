@@ -190,6 +190,13 @@ function makeBrowserSandbox(): vm.Context {
     sessionStorage: fakeStorage(),
     btoa: (s: string) => Buffer.from(s, 'binary').toString('base64'),
     atob: (s: string) => Buffer.from(s, 'base64').toString('binary'),
+    // vm.createContext only exposes what the sandbox includes — modern Web
+    // APIs the obfuscated bundle relies on must be wired explicitly.
+    TextEncoder,
+    TextDecoder,
+    crypto: globalThis.crypto,
+    URL,
+    URLSearchParams,
     setInterval: fakeWindow.setInterval,
     clearInterval: noop,
     setTimeout: fakeWindow.setTimeout,
