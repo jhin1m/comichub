@@ -215,18 +215,20 @@ function makeBrowserSandbox(): vm.Context {
 // ─── Signer load + cache ────────────────────────────────────────
 
 type SignerFn = (path: string) => string | null;
+type DecryptFn = (responseJson: any) => Promise<any>;
 
 interface CachedSigner {
   sign: SignerFn;
+  decrypt: DecryptFn;
   loadedAt: number;
 }
 
 let cached: CachedSigner | null = null;
 const SIGNER_TTL_MS = 60 * 60 * 1000; // 1 hour
 
-async function loadSigner(): Promise<SignerFn> {
+async function loadSigner(): Promise<{ sign: SignerFn; decrypt: DecryptFn }> {
   if (cached && Date.now() - cached.loadedAt < SIGNER_TTL_MS) {
-    return cached.sign;
+    return { sign: cached.sign, decrypt: cached.decrypt };
   }
 
   const secureUrl = await discoverSecureBundleUrl();
@@ -271,33 +273,70 @@ async function loadSigner(): Promise<SignerFn> {
     );
 
   // Mock just enough of axios for the interceptor to register itself, then
-  // capture the handler so we can invoke it directly to sign URLs.
-  let handler: ((cfg: any) => any) | null = null;
+  // capture handlers so we can invoke them directly.
+  //
+  // Two handlers matter:
+  //   - request handler: adds `_=<sig>` to params for whitelisted paths
+  //   - response handler: decrypts `{e: "<base64>"}` payloads added by
+  //     comix.to on 2026-05-22 (e2e response encryption on chapter endpoints)
+  let reqHandler: ((cfg: any) => any) | null = null;
+  let respHandler: ((res: any) => any) | null = null;
   install({
     interceptors: {
       request: {
         use(h: (cfg: any) => any) {
-          handler = h;
+          reqHandler = h;
           return 0;
         },
       },
-      response: { use: () => 0 },
+      response: {
+        use(onFulfilled: (res: any) => any) {
+          respHandler = onFulfilled;
+          return 0;
+        },
+      },
     },
   });
-  if (typeof handler !== 'function')
+  if (typeof reqHandler !== 'function')
     throw new Error('Comix request-interceptor handler not registered');
-  const finalHandler: (cfg: any) => any = handler;
+  const finalReqHandler = reqHandler as (cfg: any) => any;
+  const finalRespHandler = respHandler as ((res: any) => any) | null;
 
   // Wrap as a path-only signer: invoke handler with mock GET config and
   // pull the `_` query param the bundle adds for whitelisted paths.
   const sign: SignerFn = (path) => {
     const cfg = { method: 'get', url: `/api/v1${path}`, params: {} };
-    const out = finalHandler(cfg);
+    const out = finalReqHandler(cfg);
     return out?.params?._ ?? null;
   };
 
-  cached = { sign, loadedAt: Date.now() };
-  return sign;
+  // Decrypt response: if payload is `{e: "<string>"}` shape, pipe through the
+  // captured axios response interceptor (it has vm-context access to the
+  // bundle's key derivation). For unencrypted responses, pass through.
+  const decrypt: DecryptFn = async (json) => {
+    const looksEncrypted =
+      json &&
+      typeof json === 'object' &&
+      typeof (json as any).e === 'string' &&
+      Object.keys(json).length === 1;
+    if (!looksEncrypted || !finalRespHandler) return json;
+    try {
+      const fakeAxiosResp = {
+        data: json,
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config: {},
+      };
+      const out = await finalRespHandler!(fakeAxiosResp);
+      return out?.data ?? out ?? json;
+    } catch {
+      return json;
+    }
+  };
+
+  cached = { sign, decrypt, loadedAt: Date.now() };
+  return { sign, decrypt };
 }
 
 /** Force re-discovery of bundle on next call (use after a 403 from signed endpoint). */
@@ -321,7 +360,7 @@ export async function signUrl(
   path: string,
   query: Record<string, string | number> = {},
 ): Promise<string> {
-  const sign = await loadSigner();
+  const { sign } = await loadSigner();
   const sig = sign(path);
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(query)) params.set(k, String(v));
@@ -377,5 +416,9 @@ export async function signedFetch<T>(
     throw new Error(`API 403: ${path} (signer reset, retry)`);
   }
   if (!res.ok) throw new Error(`API ${res.status}: ${path}`);
-  return res.json() as Promise<T>;
+  const raw = await res.json();
+  // Comix added response encryption on 2026-05-22 — payload is {e: "<base64>"}
+  // for chapter endpoints. decrypt() is a no-op for unencrypted shapes.
+  const { decrypt } = await loadSigner();
+  return (await decrypt(raw)) as T;
 }
