@@ -25,110 +25,19 @@ export function flag(name: string, fallback: string): string {
 }
 export const hasFlag = (name: string) => argv.includes(`--${name}`);
 
-// ─── Throttled fetch ─────────────────────────────────────────────
-let lastReq = 0;
-export type ThrottleOpts = {
-  throttleMs?: number;
-  jitter?: [number, number];
-  headers?: Record<string, string>;
-  fetchTimeoutMs?: number;
-};
-
-const DEFAULT_FETCH_TIMEOUT_MS = 30_000;
-
-function resolveThrottleMs(opts?: ThrottleOpts): number {
-  if (opts?.jitter) {
-    const [min, max] = opts.jitter;
-    return Math.floor(Math.random() * (max - min) + min);
-  }
-  return opts?.throttleMs ?? 250;
-}
-
-async function resolveFetchFn(): Promise<typeof fetch> {
-  if (process.env.USE_PROXY === '1')
-    return (await import('./proxy-fetch.js')).proxyFetch;
-  return fetch;
-}
-
-export async function throttledFetch(
-  url: string,
-  opts?: ThrottleOpts,
-): Promise<Response> {
-  const ms = resolveThrottleMs(opts);
-  const elapsed = Date.now() - lastReq;
-  if (elapsed < ms) await sleep(ms - elapsed);
-  lastReq = Date.now();
-  const fetchFn = await resolveFetchFn();
-  const signal = AbortSignal.timeout(
-    opts?.fetchTimeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS,
-  );
-  return fetchFn(url, { headers: opts?.headers, signal });
-}
-
-export async function apiFetch<T>(
-  base: string,
-  path: string,
-  opts?: ThrottleOpts,
-): Promise<T> {
-  const res = await throttledFetch(`${base}${path}`, opts);
-  if (!res.ok) throw new Error(`API ${res.status}: ${path}`);
-  return res.json() as Promise<T>;
-}
-
-export function sleep(ms: number) {
-  return new Promise((r) => setTimeout(r, ms));
-}
-
-// ─── Retry helper ────────────────────────────────────────────────
-// Classify errors as retryable (transient) vs fatal. Transient: 5xx incl.
-// Cloudflare 521-524, 408, 429, plus common network errors / aborts.
-// 403 included for source adapters that auto-refresh stale signing state
-// (e.g. comix-sign resets cached signer + throws on 403 → next attempt
-// re-discovers bundle). Worst case for non-recovering 403: 3 wasted retries.
-export function isRetryable(err: Error): boolean {
-  const msg = err?.message || '';
-  const m = msg.match(/^API (\d{3}):/);
-  if (m) {
-    const s = parseInt(m[1], 10);
-    return s >= 500 || s === 408 || s === 429 || s === 403;
-  }
-  return /ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|fetch failed|aborted|timeout|socket hang up/i.test(
-    msg,
-  );
-}
-
-export interface RetryOpts {
-  max: number;
-  backoffSec: number[];
-  label: string;
-  onAttempt?: (attempt: number, err: Error) => void;
-}
-
-export async function withRetry<T>(
-  fn: () => Promise<T>,
-  opts: RetryOpts,
-): Promise<T> {
-  let lastErr: Error | null = null;
-  for (let attempt = 0; attempt <= opts.max; attempt++) {
-    try {
-      return await fn();
-    } catch (err: any) {
-      lastErr = err;
-      if (!isRetryable(err)) throw err;
-      if (attempt >= opts.max) break;
-      const delaySec =
-        opts.backoffSec[attempt] ??
-        opts.backoffSec[opts.backoffSec.length - 1] ??
-        5;
-      opts.onAttempt?.(attempt + 1, err);
-      console.warn(
-        `  ${opts.label} attempt ${attempt + 1}/${opts.max + 1} FAIL: ${err.message}. Retry in ${delaySec}s...`,
-      );
-      await sleep(delaySec * 1000);
-    }
-  }
-  throw lastErr!;
-}
+// ─── Throttled fetch / retry helpers ─────────────────────────────
+// Re-exported from common/utils so module-level adapters and scripts share one impl.
+export {
+  throttledFetch,
+  apiFetch,
+  withRetry,
+  isRetryable,
+  sleep,
+} from '@/common/utils/throttled-fetch.util.js';
+export type {
+  ThrottleOpts,
+  RetryOpts,
+} from '@/common/utils/throttled-fetch.util.js';
 
 // ─── Shard dedupe ────────────────────────────────────────────────
 // Postgres advisory lock — session-scoped, so we pin one connection via

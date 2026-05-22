@@ -176,6 +176,13 @@
       "when": 1778500002000,
       "tag": "0024_comments_timestamptz",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1778500003000,
+      "tag": "0025_add_mangaball_import_source",
+      "breakpoints": true
     }
   ]
 }

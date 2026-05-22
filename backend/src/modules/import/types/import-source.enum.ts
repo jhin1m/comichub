@@ -3,4 +3,5 @@ export enum ImportSource {
   WEEBDEX = 'weebdex',
   COMIX = 'comix',
   ATSUMARU = 'atsumaru',
+  MANGABALL = 'mangaball',
 }
