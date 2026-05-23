@@ -5,12 +5,13 @@ set -euo pipefail
 # Uses the backend build stage (has tsx, drizzle, all deps).
 #
 # Usage:
-#   ./deploy/run-import.sh comix                           # default args
-#   ./deploy/run-import.sh comix --from 1 --to 5           # custom pages
-#   ./deploy/run-import.sh weebdex --lang vi               # pass any flags
-#   ./deploy/run-import.sh mangabaka --dry                  # dry run
+#   ./deploy/run-import.sh mangaball --from 1 --to 1 --sort 0  # hourly cron
+#   ./deploy/run-import.sh mangaball <slug>                    # single title
+#   ./deploy/run-import.sh comix --from 1 --to 5               # legacy bulk
+#   ./deploy/run-import.sh weebdex --lang vi                   # pass any flags
+#   ./deploy/run-import.sh mangabaka --dry                     # dry run
 #   ./deploy/run-import.sh atsumaru
-#   ./deploy/run-import.sh seed                             # seed database
+#   ./deploy/run-import.sh seed                                # seed database
 
 GREEN='\033[0;32m'; RED='\033[0;31m'; NC='\033[0m'
 info()  { echo -e "${GREEN}[✓]${NC} $1"; }
@@ -27,7 +28,7 @@ cd "$APP_DIR" || error "APP_DIR not found: $APP_DIR"
 
 SOURCE="${1:-}"
 [ -n "$SOURCE" ] || error "Usage: $0 <source> [args...]
-  Sources: comix, weebdex, mangabaka, atsumaru, seed"
+  Sources: mangaball, comix, weebdex, mangabaka, atsumaru, seed"
 shift
 
 # Build import image from backend build stage (cached if no changes)

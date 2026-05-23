@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Periodic health monitor for comix import campaign.
+# Periodic health monitor for the hourly MangaBall import (and any ad-hoc
+# import container that happens to be running).
 # Install via crontab: `*/30 * * * * /path/to/deploy/import-health-check.sh`
-# Alerts via Telegram on: repeated 403/429, stuck checkpoint, high disk, DB down.
+# Alerts via Telegram on: repeated 403/429 in daily log, stuck import container,
+# high disk, DB down.
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -12,13 +14,13 @@ set -a; source "$ENV_FILE"; set +a
 notify() { "${SCRIPT_DIR}/telegram-notify.sh" "$1" || true; }
 
 LOG_DIR="/var/log/comichub"
-CHECKPOINT="/data/comix/comix-checkpoint.json"
 DISK_ALERT_PCT="${DISK_ALERT_PCT:-85}"
 COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-comichub}"
 
-# 1. Error-rate check — count NEW 403/429 lines since previous health run.
-# Stateful: persist last-seen line count so we only alert on fresh errors.
-LATEST_LOG=$(ls -1t "$LOG_DIR"/campaign-*.log 2>/dev/null | head -1 || true)
+# 1. Error-rate check — count NEW 403/429 lines since previous health run in
+# the current day's daily-import log. Stateful: persist last-seen line count
+# so we only alert on fresh errors.
+LATEST_LOG=$(ls -1t "$LOG_DIR"/import-daily-*.log 2>/dev/null | head -1 || true)
 STATE_DIR="/tmp/comichub-health"
 mkdir -p "$STATE_DIR"
 if [ -n "${LATEST_LOG:-}" ] && [ -f "$LATEST_LOG" ]; then
@@ -34,16 +36,18 @@ if [ -n "${LATEST_LOG:-}" ] && [ -f "$LATEST_LOG" ]; then
   fi
 fi
 
-# 2. Stuck checkpoint — updated >30 min ago AND an import container is currently running.
-# Skip alert during cooldown (campaign running, no container) and during legitimate
-# long-page processing (container runs, checkpoint writes per-manga so mtime stays fresh).
-if [ -f "$CHECKPOINT" ]; then
-  NOW=$(date +%s)
-  MTIME=$(stat -c %Y "$CHECKPOINT" 2>/dev/null || stat -f %m "$CHECKPOINT" 2>/dev/null || echo 0)
-  AGE=$((NOW - MTIME))
-  IMPORT_RUNNING=$(docker ps --format "{{.Image}}" 2>/dev/null | grep -c "${COMPOSE_PROJECT_NAME}-import" || true)
-  if [ "$AGE" -gt 1800 ] && [ "${IMPORT_RUNNING:-0}" -gt 0 ]; then
-    notify "⏱ Import health: checkpoint not updated for ${AGE}s, import container running — STUCK?"
+# 2. Stuck import container — running for >30 min. MangaBall hourly is
+# normally <5 min; anything past 30 min is almost certainly hung.
+RUNNING_IMPORT=$(docker ps --format "{{.Names}}\t{{.CreatedAt}}" 2>/dev/null \
+  | grep "${COMPOSE_PROJECT_NAME}-import" | head -1 || true)
+if [ -n "${RUNNING_IMPORT:-}" ]; then
+  CONTAINER=$(echo "$RUNNING_IMPORT" | awk '{print $1}')
+  STARTED=$(docker inspect -f '{{.State.StartedAt}}' "$CONTAINER" 2>/dev/null || echo "")
+  if [ -n "$STARTED" ]; then
+    AGE=$(( $(date +%s) - $(date -d "$STARTED" +%s 2>/dev/null || echo 0) ))
+    if [ "$AGE" -gt 1800 ]; then
+      notify "⏱ Import health: ${CONTAINER} running for ${AGE}s — STUCK?"
+    fi
   fi
 fi
 

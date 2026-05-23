@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Hourly incremental comix.to import — pulls page 1 (newest) with --resume.
+# Hourly incremental MangaBall import — pulls page 1 of the latest-updated
+# feed via `mangaball-import.ts --from 1 --to 1 --sort 0`. The MangaBaka cover
+# resolver runs per-title inside the import script (commit a57721e3).
 # Install via crontab: `0 * * * * /path/to/deploy/import-daily-cron.sh`
 #
 # flock guard prevents overlapping runs in case a previous invocation is still
@@ -20,25 +22,25 @@ if ! flock -n 9; then
   exit 0
 fi
 
-echo "[$(date -Iseconds)] Incremental import starting" >> "$LOG"
+echo "[$(date -Iseconds)] Incremental MangaBall import starting" >> "$LOG"
 
-"${SCRIPT_DIR}/run-import.sh" comix \
-  --from 1 --to 1 --resume \
-  --reset-checkpoint \
-  --checkpoint-file /data/comix-daily-checkpoint.json \
+"${SCRIPT_DIR}/run-import.sh" mangaball \
+  --from 1 --to 1 \
+  --sort 0 \
+  --lang en \
   >> "$LOG" 2>&1
 RC=$?
 
-echo "[$(date -Iseconds)] Incremental import exit=$RC" >> "$LOG"
+echo "[$(date -Iseconds)] Incremental MangaBall import exit=$RC" >> "$LOG"
 
 # Telegram notify only when something noteworthy happened — avoids 48 silent
-# pings/day. Parse the run's tail for "Chapters: N" and "Failed: N".
+# pings/day. MangaBall summary line ends with: chapters=N images=M title_failures=K.
 TAIL=$(tail -15 "$LOG")
-CH=$(echo "$TAIL" | grep -oE 'Chapters: [0-9]+' | tail -1 | grep -oE '[0-9]+' || echo 0)
-FAIL=$(echo "$TAIL" | grep -oE 'Failed: [0-9]+' | tail -1 | grep -oE '[0-9]+' || echo 0)
+CH=$(echo "$TAIL" | grep -oE 'chapters=[0-9]+' | tail -1 | grep -oE '[0-9]+' || echo 0)
+FAIL=$(echo "$TAIL" | grep -oE 'title_failures=[0-9]+' | tail -1 | grep -oE '[0-9]+' || echo 0)
 
 if [ "$RC" -ne 0 ] || [ "${FAIL:-0}" -gt 0 ] || [ "${CH:-0}" -gt 0 ]; then
-  "${SCRIPT_DIR}/telegram-notify.sh" "📥 Import rc=$RC ch=$CH fail=$FAIL
+  "${SCRIPT_DIR}/telegram-notify.sh" "📥 MangaBall import rc=$RC ch=$CH fail=$FAIL
 \`\`\`
 ${TAIL}
 \`\`\`" || true
