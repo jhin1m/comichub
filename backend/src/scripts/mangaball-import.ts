@@ -14,6 +14,7 @@
  * Per-title failures are logged and skipped; the run continues.
  */
 import 'dotenv/config';
+import { readFileSync } from 'node:fs';
 import type { ConfigService } from '@nestjs/config';
 import { db, sqlClient, flag, hasFlag } from './import-utils.js';
 import { MangaBallAdapter } from '@/modules/import/adapters/mangaball.adapter.js';
@@ -203,7 +204,81 @@ async function runBulk(
   );
 }
 
+async function runSlugsFromFile(path: string, lang: string): Promise<void> {
+  const slugs = readFileSync(path, 'utf8')
+    .split('\n')
+    .map((s) => parseSlug(s.trim()))
+    .filter((s) => s.length > 0 && !s.startsWith('#'));
+
+  const adapter = new MangaBallAdapter(makeConfig(), stubImportService);
+  const mapping = new ImportMappingService(db as unknown as DrizzleDB);
+
+  console.log(
+    `[mangaball-import] mode=slugs-file file=${path} slugs=${slugs.length} lang=${lang}`,
+  );
+
+  const totals = {
+    titles: 0,
+    created: 0,
+    existed: 0,
+    chapters: 0,
+    images: 0,
+    titleFailures: 0,
+    imageFailures: 0,
+  };
+  const start = Date.now();
+
+  for (let i = 0; i < slugs.length; i++) {
+    const slug = slugs[i];
+    const tag = `${i + 1}/${slugs.length}:${slug.slice(-24)}`;
+    try {
+      const stats = await importTitle(
+        adapter,
+        mapping,
+        slug,
+        lang,
+        `[mangaball-import] ${tag}`,
+      );
+      totals.titles++;
+      if (stats.created) totals.created++;
+      else totals.existed++;
+      totals.chapters += stats.chaptersNew;
+      totals.images += stats.images;
+      totals.imageFailures += stats.imageFailures;
+      console.log(
+        `[mangaball-import] ${tag} ${stats.created ? 'NEW ' : 'EXST'} ` +
+          `id=${stats.mangaId} ch+=${stats.chaptersNew} img=${stats.images} ` +
+          `imgFail=${stats.imageFailures} t=${(stats.elapsedMs / 1000).toFixed(1)}s`,
+      );
+    } catch (err) {
+      totals.titleFailures++;
+      console.warn(
+        `[mangaball-import] ${tag} TITLE FAIL: ${(err as Error).message}`,
+      );
+    }
+  }
+
+  const elapsedMin = ((Date.now() - start) / 60000).toFixed(1);
+  console.log(
+    `\n[mangaball-import] SLUGS-FILE DONE in ${elapsedMin}m — ` +
+      `titles=${totals.titles} (created=${totals.created} existed=${totals.existed}) ` +
+      `chapters=${totals.chapters} images=${totals.images} ` +
+      `title_failures=${totals.titleFailures} image_failures=${totals.imageFailures}`,
+  );
+}
+
 async function main(): Promise<void> {
+  if (hasFlag('slugs-file')) {
+    const path = flag('slugs-file', '');
+    const lang = flag('lang', 'en');
+    if (!path) {
+      console.error('--slugs-file requires a path');
+      process.exit(1);
+    }
+    await runSlugsFromFile(path, lang);
+    return;
+  }
+
   const isBulk = hasFlag('from') || hasFlag('to');
 
   if (isBulk) {

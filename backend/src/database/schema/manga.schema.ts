@@ -285,7 +285,7 @@ export const mangaSources = pgTable(
       .notNull()
       .references(() => manga.id, { onDelete: 'cascade' }),
     source: importSourceEnum('source').notNull(),
-    externalId: varchar('external_id', { length: 100 }).notNull(),
+    externalId: varchar('external_id', { length: 300 }).notNull(),
     externalSlug: varchar('external_slug', { length: 300 }),
     lastSyncedAt: timestamp('last_synced_at'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -308,7 +308,7 @@ export const chapterSources = pgTable(
       .notNull()
       .references(() => chapters.id, { onDelete: 'cascade' }),
     source: importSourceEnum('source').notNull(),
-    externalId: varchar('external_id', { length: 100 }).notNull(),
+    externalId: varchar('external_id', { length: 300 }).notNull(),
     lastSyncedAt: timestamp('last_synced_at'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },

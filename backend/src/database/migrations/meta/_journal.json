@@ -183,6 +183,13 @@
       "when": 1778500003000,
       "tag": "0025_add_mangaball_import_source",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1778500004000,
+      "tag": "0026_widen_external_id_for_long_slugs",
+      "breakpoints": true
     }
   ]
 }
