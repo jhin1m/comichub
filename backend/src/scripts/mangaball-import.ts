@@ -1,22 +1,21 @@
 /**
- * MangaBall single-title import CLI.
+ * MangaBall import CLI.
  *
- * Bypasses NestFactory.createApplicationContext (which fails to wire
- * deps like JwtService outside HTTP boot) — instantiates the adapter
- * and ImportMappingService directly against the same Drizzle client.
+ * Two modes:
+ *   Single-title:  mangaball-import.ts <url-or-slug> [lang]
+ *   Paginated:     mangaball-import.ts --from N --to M [--lang en] [--sort 6]
  *
- * Usage (inside backend container, via deploy/run-import.sh):
- *   ./deploy/run-import.sh mangaball <url-or-slug> [lang]
+ * Bypasses NestFactory (which fails to wire JwtService outside HTTP boot) —
+ * instantiates MangaBallAdapter + ImportMappingService directly against the
+ * same Drizzle client used by import-utils.
  *
- * Local dev:
- *   pnpm tsx src/scripts/mangaball-import.ts <url-or-slug> [lang]
- *
- * Writes: manga row + mangaSources + taxonomy + chapters + chapterImages.
- * Idempotent: re-runs upsert; existing rows detected via mangaSources/chapterSources.
+ * Bulk mode iterates MangaBall's advanced-search pagination (sort=6=popular
+ * by default, language-filtered) and runs the single-title flow per result.
+ * Per-title failures are logged and skipped; the run continues.
  */
 import 'dotenv/config';
 import type { ConfigService } from '@nestjs/config';
-import { db, sqlClient } from './import-utils.js';
+import { db, sqlClient, flag, hasFlag } from './import-utils.js';
 import { MangaBallAdapter } from '@/modules/import/adapters/mangaball.adapter.js';
 import { ImportMappingService } from '@/modules/import/services/import-mapping.service.js';
 import { ImportSource } from '@/modules/import/types/import-source.enum.js';
@@ -46,49 +45,35 @@ const stubImportService = {
   registerAdapter: () => {},
 } as unknown as ImportService;
 
-async function main(): Promise<void> {
-  const raw = process.argv[2];
-  if (!raw) {
-    console.error(
-      'usage: tsx src/scripts/mangaball-import.ts <url-or-slug> [lang=en]',
-    );
-    process.exit(1);
-  }
-  const slug = parseSlug(raw);
-  const lang = process.argv[3] ?? 'en';
+interface TitleStats {
+  slug: string;
+  mangaId: number;
+  created: boolean;
+  chaptersNew: number;
+  images: number;
+  imageFailures: number;
+  elapsedMs: number;
+}
 
-  const adapter = new MangaBallAdapter(makeConfig(), stubImportService);
-  const mapping = new ImportMappingService(db as unknown as DrizzleDB);
-
+async function importTitle(
+  adapter: MangaBallAdapter,
+  mapping: ImportMappingService,
+  slug: string,
+  lang: string,
+  prefix = '[mangaball-import]',
+): Promise<TitleStats> {
   const start = Date.now();
-  console.log(`[mangaball-import] slug=${slug} lang=${lang}`);
 
-  console.log(`[mangaball-import] fetch manga metadata...`);
   const ext = await adapter.fetchManga(slug);
-  console.log(
-    `[mangaball-import]   title="${ext.title}" status=${ext.status} type=${ext.type} genres=${ext.genres?.length ?? 0} alt=${ext.altTitles?.length ?? 0}`,
-  );
-
-  console.log(`[mangaball-import] upsert manga row...`);
   const m = await mapping.upsertManga(ext, ImportSource.MANGABALL);
-  console.log(
-    `[mangaball-import]   mangaId=${m.mangaId} slug=${m.slug} ${m.created ? 'CREATED' : 'EXISTS'}`,
-  );
 
-  console.log(`[mangaball-import] fetch chapter list...`);
   const chapters = await adapter.fetchChapters(slug, lang, 1);
-  console.log(`[mangaball-import]   ${chapters.length} chapters (lang=${lang})`);
-
-  console.log(`[mangaball-import] upsert chapters...`);
   const chResults = await mapping.upsertChapters(
     m.mangaId,
     chapters,
     ImportSource.MANGABALL,
   );
   const newCh = chResults.filter((r) => r.isNew);
-  console.log(
-    `[mangaball-import]   new=${newCh.length} existing=${chResults.length - newCh.length}`,
-  );
 
   let totalImages = 0;
   let imageFailures = 0;
@@ -97,26 +82,165 @@ async function main(): Promise<void> {
       const images = await adapter.fetchChapterImages(r.externalId);
       const n = await mapping.insertChapterImages(r.chapterId, images);
       totalImages += n;
-      console.log(
-        `[mangaball-import]   chapter ${r.externalId} → ${n} images`,
-      );
     } catch (err) {
       imageFailures++;
       console.warn(
-        `[mangaball-import]   chapter ${r.externalId} FAILED: ${(err as Error).message}`,
+        `${prefix}   ch=${r.externalId} image FAIL: ${(err as Error).message}`,
       );
     }
   }
 
   if (newCh.length > 0) {
     await bumpMangaOnChapterRelease(db as unknown as DrizzleDB, m.mangaId);
-    console.log(`[mangaball-import] bumped chaptersCount/lastChapterId/chapterUpdatedAt`);
   }
 
-  const elapsed = ((Date.now() - start) / 1000).toFixed(1);
+  const elapsedMs = Date.now() - start;
+  return {
+    slug,
+    mangaId: m.mangaId,
+    created: m.created,
+    chaptersNew: newCh.length,
+    images: totalImages,
+    imageFailures,
+    elapsedMs,
+  };
+}
+
+async function runSingle(slug: string, lang: string): Promise<void> {
+  const adapter = new MangaBallAdapter(makeConfig(), stubImportService);
+  const mapping = new ImportMappingService(db as unknown as DrizzleDB);
+
+  console.log(`[mangaball-import] mode=single slug=${slug} lang=${lang}`);
+  const stats = await importTitle(adapter, mapping, slug, lang);
   console.log(
-    `[mangaball-import] DONE in ${elapsed}s — manga=${m.created ? 'CREATED' : 'EXISTS'} mangaId=${m.mangaId} chapters_new=${newCh.length} images=${totalImages} image_failures=${imageFailures}`,
+    `[mangaball-import] DONE in ${(stats.elapsedMs / 1000).toFixed(1)}s — ` +
+      `${stats.created ? 'CREATED' : 'EXISTS'} mangaId=${stats.mangaId} ` +
+      `chapters_new=${stats.chaptersNew} images=${stats.images} ` +
+      `image_failures=${stats.imageFailures}`,
   );
+}
+
+async function runBulk(
+  fromPage: number,
+  toPage: number,
+  lang: string,
+  sort: number,
+): Promise<void> {
+  const adapter = new MangaBallAdapter(makeConfig(), stubImportService);
+  const mapping = new ImportMappingService(db as unknown as DrizzleDB);
+
+  console.log(
+    `[mangaball-import] mode=bulk pages=${fromPage}-${toPage} lang=${lang} sort=${sort}`,
+  );
+
+  const totals = {
+    pages: 0,
+    titles: 0,
+    created: 0,
+    existed: 0,
+    chapters: 0,
+    images: 0,
+    titleFailures: 0,
+    imageFailures: 0,
+  };
+  const overallStart = Date.now();
+
+  for (let page = fromPage; page <= toPage; page++) {
+    console.log(`\n[mangaball-import] --- page ${page}/${toPage} ---`);
+    let items: Awaited<ReturnType<typeof adapter.listPage>>;
+    try {
+      items = await adapter.listPage(page, sort);
+    } catch (err) {
+      console.warn(
+        `[mangaball-import] page ${page} listing FAILED: ${(err as Error).message}`,
+      );
+      continue;
+    }
+    totals.pages++;
+    console.log(`[mangaball-import] page ${page}: ${items.length} titles`);
+    if (items.length === 0) {
+      console.log(`[mangaball-import] no more titles; stopping early`);
+      break;
+    }
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const tag = `p${page}/${i + 1}:${item.slug.slice(-24)}`;
+      try {
+        const stats = await importTitle(
+          adapter,
+          mapping,
+          item.slug,
+          lang,
+          `[mangaball-import] ${tag}`,
+        );
+        totals.titles++;
+        if (stats.created) totals.created++;
+        else totals.existed++;
+        totals.chapters += stats.chaptersNew;
+        totals.images += stats.images;
+        totals.imageFailures += stats.imageFailures;
+        console.log(
+          `[mangaball-import] ${tag} ${stats.created ? 'NEW ' : 'EXST'} ` +
+            `id=${stats.mangaId} ch+=${stats.chaptersNew} img=${stats.images} ` +
+            `imgFail=${stats.imageFailures} t=${(stats.elapsedMs / 1000).toFixed(1)}s`,
+        );
+      } catch (err) {
+        totals.titleFailures++;
+        console.warn(
+          `[mangaball-import] ${tag} TITLE FAIL: ${(err as Error).message}`,
+        );
+      }
+    }
+  }
+
+  const elapsedMin = ((Date.now() - overallStart) / 60000).toFixed(1);
+  console.log(
+    `\n[mangaball-import] BULK DONE in ${elapsedMin}m — pages=${totals.pages} ` +
+      `titles=${totals.titles} (created=${totals.created} existed=${totals.existed}) ` +
+      `chapters=${totals.chapters} images=${totals.images} ` +
+      `title_failures=${totals.titleFailures} image_failures=${totals.imageFailures}`,
+  );
+}
+
+async function main(): Promise<void> {
+  const isBulk = hasFlag('from') || hasFlag('to');
+
+  if (isBulk) {
+    const fromPage = parseInt(flag('from', '1'), 10);
+    const toPage = parseInt(flag('to', String(fromPage)), 10);
+    const lang = flag('lang', 'en');
+    const sort = parseInt(flag('sort', '6'), 10); // 6 = popular
+    if (
+      !Number.isFinite(fromPage) ||
+      !Number.isFinite(toPage) ||
+      fromPage < 1 ||
+      toPage < fromPage
+    ) {
+      console.error(
+        'invalid --from/--to (need positive integers with from <= to)',
+      );
+      process.exit(1);
+    }
+    await runBulk(fromPage, toPage, lang, sort);
+    return;
+  }
+
+  const raw = process.argv[2];
+  if (!raw || raw.startsWith('--')) {
+    console.error(
+      'usage:\n' +
+        '  single: tsx src/scripts/mangaball-import.ts <url-or-slug> [lang=en]\n' +
+        '  bulk:   tsx src/scripts/mangaball-import.ts --from N --to M [--lang en] [--sort 6]',
+    );
+    process.exit(1);
+  }
+  const slug = parseSlug(raw);
+  const lang =
+    process.argv[3] && !process.argv[3].startsWith('--')
+      ? process.argv[3]
+      : 'en';
+  await runSingle(slug, lang);
 }
 
 main()

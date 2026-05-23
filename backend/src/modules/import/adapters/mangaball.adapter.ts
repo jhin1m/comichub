@@ -127,6 +127,50 @@ export class MangaBallAdapter implements SourceAdapter, OnModuleInit {
     return this.parseTitleDetail(html, externalId);
   }
 
+  /**
+   * Paginated bulk listing — goes straight to advanced-search with the
+   * configured language filter. Used by mangaball-import.ts bulk mode.
+   *
+   * @param page  MangaBall page number (1-based)
+   * @param sort  MangaBall sort enum: 0=latest, 6=popular (matches Mihon)
+   */
+  async listPage(
+    page: number,
+    sort = 6,
+  ): Promise<
+    { slug: string; title: string; cover: string; hasNext: boolean }[]
+  > {
+    await this.ensureSession();
+    const body = new URLSearchParams();
+    body.append('search_input', '');
+    body.append('filters[sort]', String(sort));
+    body.append('filters[page]', String(page));
+    body.append('filters[contentRating]', 'any');
+    body.append('filters[demographic]', 'any');
+    body.append('filters[person]', 'any');
+    body.append('filters[publicationYear]', '');
+    body.append('filters[publicationStatus]', 'any');
+    body.append('filters[tag_included_mode]', 'AND');
+    body.append('filters[tag_excluded_mode]', 'OR');
+    for (const lang of this.languages) {
+      body.append('filters[translatedLanguage][]', lang);
+    }
+    const res = await this.postJson<MangaBallAdvancedSearchResponse>(
+      '/api/v1/title/search-advanced/',
+      body,
+    );
+    const items = (res.data ?? [])
+      .map((m) => ({
+        slug: this.slugFromUrl(m.url),
+        title: m.name,
+        cover: m.cover,
+      }))
+      .filter((m) => m.slug);
+    const hasNext =
+      (res.pagination?.current_page ?? page) < (res.pagination?.last_page ?? 0);
+    return items.map((m) => ({ ...m, hasNext }));
+  }
+
   async fetchChapters(
     externalId: string,
     lang = 'en',
