@@ -221,9 +221,12 @@ export class ImportMappingService {
         .limit(1);
       if (conflict) slug = `${baseSlug}-${Date.now()}`;
 
+      // isReviewed=true on import: imported manga come from a trusted source
+      // (admin-triggered). Field default is false for manual admin creates,
+      // which can be reviewed via the (future) moderation flow.
       const [inserted] = await tx
         .insert(manga)
-        .values({ ...mangaValues, slug })
+        .values({ ...mangaValues, slug, isReviewed: true })
         .returning({ id: manga.id, slug: manga.slug });
 
       const mangaId = inserted.id;
