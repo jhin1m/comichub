@@ -89,7 +89,7 @@ export const manga = pgTable(
     altTitles: jsonb('alt_titles').$type<string[]>().default([]).notNull(),
     slug: varchar('slug', { length: 520 }).notNull().unique(),
     description: text('description'),
-    cover: varchar('cover', { length: 500 }),
+    cover: varchar('cover', { length: 1000 }),
     originalLanguage: varchar('original_language', { length: 10 }),
     status: mangaStatusEnum('status').default('ongoing').notNull(),
     type: mangaTypeEnum('type').default('manga').notNull(),

@@ -197,6 +197,13 @@
       "when": 1778500005000,
       "tag": "0027_backfill_is_reviewed_for_imports",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1778500006000,
+      "tag": "0028_widen_manga_cover_for_mangabaka_urls",
+      "breakpoints": true
     }
   ]
 }
