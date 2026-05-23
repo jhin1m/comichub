@@ -18,7 +18,7 @@ function CommentItem({ comment }: { comment: RecentComment }) {
       <div className="flex items-center gap-2 mb-2">
         <div className="relative w-7 h-7 shrink-0 rounded overflow-hidden bg-surface z-10">
           {comment.mangaCover ? (
-            <Image
+            <Image unoptimized
               src={comment.mangaCover}
               alt={comment.mangaTitle ?? ''}
               fill

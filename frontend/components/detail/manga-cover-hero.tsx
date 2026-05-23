@@ -37,7 +37,7 @@ export function MangaCoverHero({ manga, commentCount }: Props) {
         {/* Cover */}
         <div className="relative w-48 h-72 rounded-lg overflow-hidden bg-elevated border border-default shadow-2xl shadow-black/50">
           {manga.cover && (
-            <Image
+            <Image unoptimized
               src={manga.cover}
               alt={manga.title}
               fill
@@ -107,7 +107,7 @@ export function MangaCoverHero({ manga, commentCount }: Props) {
         {/* Cover */}
         <div className="relative w-56 h-80 shrink-0 self-start rounded-lg overflow-hidden bg-elevated border border-default shadow-2xl shadow-black/50">
           {manga.cover && (
-            <Image
+            <Image unoptimized
               src={manga.cover}
               alt={manga.title}
               fill

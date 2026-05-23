@@ -107,7 +107,7 @@ export function MediaStrip({
             >
               <div className="relative aspect-2/3">
                 {entry.cover ? (
-                  <Image
+                  <Image unoptimized
                     src={entry.cover}
                     alt={entry.title}
                     fill

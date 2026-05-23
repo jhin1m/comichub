@@ -35,7 +35,7 @@ function SidebarItem({ item }: { item: MangaListItem }) {
       {/* Thumbnail — larger */}
       <div className="relative w-14 h-[76px] shrink-0 rounded overflow-hidden bg-elevated border border-default group-hover:border-accent/40 transition-colors duration-200">
         {item.cover ? (
-          <Image
+          <Image unoptimized
             src={item.cover}
             alt={item.title}
             fill

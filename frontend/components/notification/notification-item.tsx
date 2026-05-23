@@ -41,7 +41,7 @@ export function NotificationItem({ group, onClick }: NotificationItemProps) {
       >
         <div className="relative shrink-0 w-8 h-11 rounded overflow-hidden bg-elevated">
           {data.mangaCover ? (
-            <Image src={data.mangaCover} alt={data.mangaTitle} fill className="object-cover" />
+            <Image unoptimized src={data.mangaCover} alt={data.mangaTitle} fill className="object-cover" />
           ) : (
             <div className="w-full h-full flex items-center justify-center text-muted">
               <BookOpenIcon size={16} />

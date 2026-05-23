@@ -142,7 +142,7 @@ export function SearchAutocomplete() {
             >
               <div className="relative w-10 h-14 shrink-0 rounded overflow-hidden bg-elevated border border-default">
                 {item.cover ? (
-                  <Image
+                  <Image unoptimized
                     src={item.cover}
                     alt={item.title}
                     fill

@@ -44,7 +44,7 @@ export default async function MangaDetailPage({ params }: Props) {
           {/* Blurred cover background + accent gradients */}
           <div className="absolute inset-0" aria-hidden="true">
             {manga.cover && (
-              <Image
+              <Image unoptimized
                 src={manga.cover}
                 alt=""
                 fill

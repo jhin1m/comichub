@@ -216,7 +216,7 @@ export function HistoryTab({ items, onRemoved }: HistoryTabProps) {
                 {/* Cover */}
                 <div className="relative aspect-2/3 bg-elevated">
                   {entry.manga.cover ? (
-                    <Image
+                    <Image unoptimized
                       src={entry.manga.cover}
                       alt={entry.manga.title}
                       fill

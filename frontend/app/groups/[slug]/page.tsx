@@ -122,7 +122,7 @@ function MangaRow({ manga }: MangaRowProps) {
       {/* Cover thumbnail */}
       <div className="relative w-10 h-14 shrink-0 rounded overflow-hidden bg-surface border border-default">
         {manga.cover ? (
-          <Image
+          <Image unoptimized
             src={manga.cover}
             alt={manga.title}
             fill

@@ -141,7 +141,7 @@ export function BookmarkTable({
               {/* Cover */}
               <div className="relative aspect-2/3 bg-elevated">
                 {item.manga.cover ? (
-                  <Image
+                  <Image unoptimized
                     src={item.manga.cover}
                     alt={item.manga.title}
                     fill
@@ -258,7 +258,7 @@ export function BookmarkTable({
             {selectMode ? (
               <div className="relative w-10 h-14 shrink-0 rounded overflow-hidden bg-elevated">
                 {item.manga.cover ? (
-                  <Image src={item.manga.cover} alt={item.manga.title} fill className="object-cover" sizes="40px" />
+                  <Image unoptimized src={item.manga.cover} alt={item.manga.title} fill className="object-cover" sizes="40px" />
                 ) : (
                   <div className="w-full h-full bg-hover" />
                 )}
@@ -266,7 +266,7 @@ export function BookmarkTable({
             ) : (
               <Link href={getMangaUrl(item.manga)} className="relative w-10 h-14 shrink-0 rounded overflow-hidden bg-elevated">
                 {item.manga.cover ? (
-                  <Image src={item.manga.cover} alt={item.manga.title} fill className="object-cover" sizes="40px" />
+                  <Image unoptimized src={item.manga.cover} alt={item.manga.title} fill className="object-cover" sizes="40px" />
                 ) : (
                   <div className="w-full h-full bg-hover" />
                 )}

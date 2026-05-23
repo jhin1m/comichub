@@ -88,7 +88,7 @@ export function SimilarManga({ genres, currentMangaId }: Props) {
                 {/* Cover thumbnail */}
                 <div className="relative w-[50px] h-[70px] shrink-0 rounded-sm overflow-hidden bg-elevated border border-default">
                   {item.cover ? (
-                    <Image
+                    <Image unoptimized
                       src={item.cover}
                       alt={item.title}
                       fill

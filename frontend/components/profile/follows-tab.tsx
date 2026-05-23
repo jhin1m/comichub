@@ -31,7 +31,7 @@ export function FollowsTab({ items }: FollowsTabProps) {
         >
           <div className="relative aspect-[2/3] rounded-[4px] overflow-hidden bg-surface border border-default transition-transform duration-150 ease-out group-hover:-translate-y-1 group-hover:border-accent">
             {item.manga.cover ? (
-              <Image
+              <Image unoptimized
                 src={item.manga.cover}
                 alt={item.manga.title}
                 fill

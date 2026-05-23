@@ -74,7 +74,7 @@ export const MangaCard = memo(function MangaCard({ item, rank }: Props) {
       {/* Cover */}
       <div className="relative aspect-2/3 rounded overflow-hidden bg-surface border border-default mb-2">
         {item.cover ? (
-          <Image
+          <Image unoptimized
             src={item.cover}
             alt={item.title}
             fill
