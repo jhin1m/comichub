@@ -30,11 +30,26 @@ import { ImportService } from '../services/import.service.js';
  * either mixed-case ("Creating Sparks") or single-word punctuated ("BOOM!"),
  * so we only flag multi-word ALL-CAPS strings as publisher placeholders.
  */
+/** Single-word ALL-CAPS filler tokens MangaBall sometimes drops in `name`
+ *  for licensed content where the licensor exposes no real chapter title. */
+const SINGLE_WORD_FILLERS = new Set([
+  'SCAN',
+  'SCANS',
+  'SCANSLATION',
+  'OFFICIAL',
+  'RAW',
+  'TRANSLATION',
+]);
+
 export function cleanChapterTitle(raw?: string): string | undefined {
   if (!raw) return undefined;
   const t = raw.trim();
   if (!t) return undefined;
+  // Multi-word ALL-CAPS short string = publisher/scanlator brand
+  // ("VIZ MEDIA", "MIST SCANS", "OFFICIAL TRANSLATION").
   if (/\s/.test(t) && /^[A-Z0-9 !+&\-:.]{2,30}$/.test(t)) return undefined;
+  // Single-word ALL-CAPS fillers we've observed.
+  if (SINGLE_WORD_FILLERS.has(t.toUpperCase())) return undefined;
   return t;
 }
 

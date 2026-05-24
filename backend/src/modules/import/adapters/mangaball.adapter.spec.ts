@@ -20,6 +20,20 @@ describe('cleanChapterTitle', () => {
     });
   });
 
+  describe('drops single-word filler tokens', () => {
+    it.each(['SCAN', 'SCANS', 'SCANSLATION', 'OFFICIAL', 'RAW', 'TRANSLATION'])(
+      'drops %s',
+      (input) => {
+        expect(cleanChapterTitle(input)).toBeUndefined();
+      },
+    );
+
+    it('case-insensitive on single-word fillers', () => {
+      expect(cleanChapterTitle('scan')).toBeUndefined();
+      expect(cleanChapterTitle('Official')).toBeUndefined();
+    });
+  });
+
   describe('keeps genuine chapter titles', () => {
     it.each([
       'Creating Sparks',

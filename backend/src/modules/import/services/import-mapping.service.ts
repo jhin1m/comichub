@@ -291,18 +291,21 @@ export class ImportMappingService {
       if (existingChapter) {
         chapterId = existingChapter.id;
       } else {
-        // When the source has no real chapter title (mangaball returns
-        // publisher brands like "VIZ MEDIA" which the adapter strips to
-        // undefined, comix sometimes ships blanks), store "Chapter {N}" so
-        // the UI shows a stable label without per-render fallbacks.
+        // Unified chapter title format across ALL import sources:
+        //   "Chapter {N}: {real title}"  when the source provides a real title
+        //   "Chapter {N}"                otherwise
         // String(n) drops trailing .0 → "Chapter 1" / "Chapter 1.5".
-        const fallbackTitle = `Chapter ${String(ext.number)}`;
+        const numStr = String(ext.number);
+        const realTitle = ext.title?.trim();
+        const finalTitle = realTitle
+          ? `Chapter ${numStr}: ${realTitle}`
+          : `Chapter ${numStr}`;
         const [inserted] = await this.db
           .insert(chapters)
           .values({
             mangaId,
             number: String(ext.number),
-            title: ext.title?.trim() || fallbackTitle,
+            title: finalTitle,
             slug,
             language: ext.language,
             volume: ext.volume ?? null,
