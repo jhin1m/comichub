@@ -22,6 +22,23 @@ import { throttledFetch } from '../../../common/utils/throttled-fetch.util.js';
 import { ImportService } from '../services/import.service.js';
 
 /**
+ * MangaBall stores licensed publishers' chapter "name" as the publisher brand
+ * (e.g. "VIZ MEDIA", "MANGA PLUS", "MANGA UP!") because the original licensors
+ * don't expose real chapter titles. We don't want those polluting our chapter
+ * titles — they make the chapter list read like a publisher catalog. Returning
+ * undefined lets the UI fall back to "Chapter {number}". Genuine titles are
+ * either mixed-case ("Creating Sparks") or single-word punctuated ("BOOM!"),
+ * so we only flag multi-word ALL-CAPS strings as publisher placeholders.
+ */
+export function cleanChapterTitle(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const t = raw.trim();
+  if (!t) return undefined;
+  if (/\s/.test(t) && /^[A-Z0-9 !+&\-:.]{2,30}$/.test(t)) return undefined;
+  return t;
+}
+
+/**
  * MangaBall source adapter.
  *
  * Manages per-instance PHPSESSID + CSRF token (refreshed from a bootstrap
@@ -234,10 +251,11 @@ export class MangaBallAdapter implements SourceAdapter, OnModuleInit {
         if (t.language !== wantedLang) continue;
         if (seen.has(container.number_float)) continue;
         seen.add(container.number_float);
+        const rawTitle = t.name?.trim() || container.title?.trim();
         out.push({
           externalId: t.id,
           number: container.number_float,
-          title: t.name || container.title,
+          title: cleanChapterTitle(rawTitle),
           volume: t.volume > 0 ? String(t.volume) : undefined,
           language: t.language,
           publishedAt: this.toIsoDate(t.date),
@@ -250,6 +268,7 @@ export class MangaBallAdapter implements SourceAdapter, OnModuleInit {
     }
     return out;
   }
+
 
   async fetchChapterImages(
     chapterExternalId: string,
