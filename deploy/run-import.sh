@@ -5,7 +5,8 @@ set -euo pipefail
 # Uses the backend build stage (has tsx, drizzle, all deps).
 #
 # Usage:
-#   ./deploy/run-import.sh mangaball --from 1 --to 1 --sort 0  # hourly cron
+#   ./deploy/run-import.sh mangaball --recent --from 1 --to 5  # hourly cron
+#   ./deploy/run-import.sh mangaball --from 1 --to 5 --sort 6  # bulk popular
 #   ./deploy/run-import.sh mangaball <slug>                    # single title
 #   ./deploy/run-import.sh comix --from 1 --to 5               # legacy bulk
 #   ./deploy/run-import.sh weebdex --lang vi                   # pass any flags

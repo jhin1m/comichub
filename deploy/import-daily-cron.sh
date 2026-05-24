@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# Hourly incremental MangaBall import — pulls page 1 of the latest-updated
-# feed via `mangaball-import.ts --from 1 --to 1 --sort 0`. The MangaBaka cover
-# resolver runs per-title inside the import script (commit a57721e3).
+# Hourly incremental MangaBall import — pulls pages 1-5 of the
+# /recently-updated-chapter/ feed (12 titles/page = 60 titles whose latest
+# chapter was published most recently). This is the right feed for catching
+# new chapter releases — advanced-search sort=0 returns "latest-created
+# TITLES" and barely moves hour-to-hour, missing chapters released on
+# already-known titles. The MangaBaka cover resolver runs per-title inside
+# the import (commit a57721e3).
 # Install via crontab: `0 * * * * /path/to/deploy/import-daily-cron.sh`
 #
 # flock guard prevents overlapping runs in case a previous invocation is still
@@ -25,8 +29,8 @@ fi
 echo "[$(date -Iseconds)] Incremental MangaBall import starting" >> "$LOG"
 
 "${SCRIPT_DIR}/run-import.sh" mangaball \
-  --from 1 --to 1 \
-  --sort 0 \
+  --recent \
+  --from 1 --to 5 \
   --lang en \
   >> "$LOG" 2>&1
 RC=$?

@@ -171,6 +171,39 @@ export class MangaBallAdapter implements SourceAdapter, OnModuleInit {
     return items.map((m) => ({ ...m, hasNext }));
   }
 
+  /**
+   * Recently-updated-chapter feed — backs the public /recently-updated-chapter/
+   * page. Returns titles whose most recent chapter publication is the freshest
+   * across the whole catalog (12 per page; total ~90k pages). Used by the
+   * hourly cron to catch new chapter releases regardless of which title they
+   * belong to — sort=0 on advanced-search returns "latest-created TITLES"
+   * which on this site changes far slower than chapter releases do.
+   */
+  async listRecentlyUpdatedChapter(
+    page: number,
+  ): Promise<
+    { slug: string; title: string; cover: string; hasNext: boolean }[]
+  > {
+    await this.ensureSession();
+    const body = new URLSearchParams();
+    body.append('search_type', 'getRecentlyUpdatedChapter');
+    body.append('page', String(page));
+    const res = await this.postJson<MangaBallAdvancedSearchResponse>(
+      '/api/v1/title/search/',
+      body,
+    );
+    const items = (res.data ?? [])
+      .map((m) => ({
+        slug: this.slugFromUrl(m.url),
+        title: m.name,
+        cover: m.cover,
+      }))
+      .filter((m) => m.slug);
+    const hasNext =
+      (res.pagination?.current_page ?? page) < (res.pagination?.last_page ?? 0);
+    return items.map((m) => ({ ...m, hasNext }));
+  }
+
   async fetchChapters(
     externalId: string,
     lang = 'en',

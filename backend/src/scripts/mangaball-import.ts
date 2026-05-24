@@ -1,16 +1,20 @@
 /**
  * MangaBall import CLI.
  *
- * Two modes:
+ * Modes:
  *   Single-title:  mangaball-import.ts <url-or-slug> [lang]
  *   Paginated:     mangaball-import.ts --from N --to M [--lang en] [--sort 6]
+ *   Recent-chapter: mangaball-import.ts --recent --from 1 --to N [--lang en]
  *
  * Bypasses NestFactory (which fails to wire JwtService outside HTTP boot) —
  * instantiates MangaBallAdapter + ImportMappingService directly against the
  * same Drizzle client used by import-utils.
  *
- * Bulk mode iterates MangaBall's advanced-search pagination (sort=6=popular
- * by default, language-filtered) and runs the single-title flow per result.
+ * Paginated mode iterates MangaBall's advanced-search (sort=6=popular by
+ * default, language-filtered). Recent-chapter mode iterates the
+ * `/recently-updated-chapter/` feed which is keyed off the latest chapter
+ * release per title — the right feed for hourly incremental crons since
+ * sort=0 on advanced-search is "latest-created TITLES" and rarely shifts.
  * Per-title failures are logged and skipped; the run continues.
  */
 import 'dotenv/config';
@@ -239,17 +243,29 @@ async function runSingle(slug: string, lang: string): Promise<void> {
   );
 }
 
+type BulkMode = 'advanced-search' | 'recently-updated-chapter';
+
 async function runBulk(
   fromPage: number,
   toPage: number,
   lang: string,
+  mode: BulkMode,
   sort: number,
 ): Promise<void> {
   const adapter = new MangaBallAdapter(makeConfig(), stubImportService);
   const mapping = new ImportMappingService(db as unknown as DrizzleDB);
 
+  const lister =
+    mode === 'recently-updated-chapter'
+      ? (page: number) => adapter.listRecentlyUpdatedChapter(page)
+      : (page: number) => adapter.listPage(page, sort);
+  const modeLabel =
+    mode === 'recently-updated-chapter'
+      ? 'recent-chapter'
+      : `bulk sort=${sort}`;
+
   console.log(
-    `[mangaball-import] mode=bulk pages=${fromPage}-${toPage} lang=${lang} sort=${sort}`,
+    `[mangaball-import] mode=${modeLabel} pages=${fromPage}-${toPage} lang=${lang}`,
   );
 
   const totals = {
@@ -266,9 +282,9 @@ async function runBulk(
 
   for (let page = fromPage; page <= toPage; page++) {
     console.log(`\n[mangaball-import] --- page ${page}/${toPage} ---`);
-    let items: Awaited<ReturnType<typeof adapter.listPage>>;
+    let items: Awaited<ReturnType<typeof lister>>;
     try {
-      items = await adapter.listPage(page, sort);
+      items = await lister(page);
     } catch (err) {
       console.warn(
         `[mangaball-import] page ${page} listing FAILED: ${(err as Error).message}`,
@@ -399,13 +415,16 @@ async function main(): Promise<void> {
     return;
   }
 
-  const isBulk = hasFlag('from') || hasFlag('to');
+  const isBulk = hasFlag('from') || hasFlag('to') || hasFlag('recent');
 
   if (isBulk) {
     const fromPage = parseInt(flag('from', '1'), 10);
     const toPage = parseInt(flag('to', String(fromPage)), 10);
     const lang = flag('lang', 'en');
     const sort = parseInt(flag('sort', '6'), 10); // 6 = popular
+    const mode: BulkMode = hasFlag('recent')
+      ? 'recently-updated-chapter'
+      : 'advanced-search';
     if (
       !Number.isFinite(fromPage) ||
       !Number.isFinite(toPage) ||
@@ -417,7 +436,7 @@ async function main(): Promise<void> {
       );
       process.exit(1);
     }
-    await runBulk(fromPage, toPage, lang, sort);
+    await runBulk(fromPage, toPage, lang, mode, sort);
     return;
   }
 
@@ -426,7 +445,8 @@ async function main(): Promise<void> {
     console.error(
       'usage:\n' +
         '  single: tsx src/scripts/mangaball-import.ts <url-or-slug> [lang=en]\n' +
-        '  bulk:   tsx src/scripts/mangaball-import.ts --from N --to M [--lang en] [--sort 6]',
+        '  bulk:   tsx src/scripts/mangaball-import.ts --from N --to M [--lang en] [--sort 6]\n' +
+        '  recent: tsx src/scripts/mangaball-import.ts --recent --from 1 --to 5 [--lang en]',
     );
     process.exit(1);
   }
