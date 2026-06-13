@@ -4,6 +4,12 @@ All notable changes to the ComicHub project are documented here. Format follows 
 
 ## [Unreleased]
 
+### Removed - Comix.to and MangaBall Import Paths (2026-05-29)
+- Removed Comix.to and MangaBall import scripts, MangaBall adapter/types/tests, related deploy cron/campaign/progress scripts, and the active import monitoring guide.
+- Updated import source enums/schema and added migration `0029_remove_retired_import_sources.sql` to delete retired-source rows before recreating the `import_source` enum without `comix`/`mangaball`.
+- `deploy/run-import.sh` now accepts only maintained sources: `weebdex`, `mangabaka`, `atsumaru`, and `seed`.
+- Removed the Comix image remote allowlist from Next.js config.
+
 ### Added - Comment System 2.0: @Mention, Report, Pin, Edit History, AI Moderation, SSE (2026-05-13)
 - **Phase 1 — Schema**: Extended `comments` table with 7 columns (`isPinned`, `pinnedAt`, `pinnedBy`, `editedAt`, `mentionedUserIds`, `moderationStatus`, `moderationScore`). New tables: `comment_revisions`, `comment_reports`. Migrations 0022/0023.
 - **Phase 2 — @Mention**: BE parser extracts and validates mentions from HTML, emits notifications. User search endpoint `/api/v1/users/search?q=` (throttle 30/min). FE mention rendering with link to profile.

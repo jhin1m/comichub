@@ -163,7 +163,7 @@ Typo-tolerant, diacritic-insensitive full-text search powered by PostgreSQL trig
 | `notification` | In-app notification events |
 | `sitemap` | Static sitemap generation |
 | `jobs` | Cron: counter-flush, cache-invalidation, cache-warmup, view-counter-reset |
-| `import` | Multi-source import adapters (Comix.to, WeebDex, Atsumaru, MangaBaka) |
+| `import` | Multi-source import adapters (WeebDex, Atsumaru, MangaBaka) |
 | `common` | Guards, interceptors, DTOs, shared utils (`safe-http`, `private-ip`) |
 
 ## Frontend (Next.js 16)

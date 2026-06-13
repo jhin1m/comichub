@@ -20,7 +20,7 @@ pnpm run db:migrate           # apply pending migrations
 pnpm run db:studio            # DB browser
 pnpm run db:seed              # tsx-run seed
 
-pnpm run import:weebdex|mangabaka|comix|atsumaru   # adapter scripts
+pnpm run import:weebdex|mangabaka|atsumaru   # adapter scripts
 ```
 
 After **every** code change run `pnpm run build` (or at least `tsc --noEmit`) — TS errors must not be left for later.
@@ -47,7 +47,7 @@ See `docs/system-architecture.md` for full pipeline, security baseline, caching 
 | `search` | pg_trgm fuzzy search on generated `search_title`/`search_alt` columns |
 | `notification` | In-app notification events |
 | `bookmark` | Folder-based bookmarks |
-| `import` | Multi-source adapters: WeebDex, MangaBaka, Comix.to (signed URLs), Atsumaru |
+| `import` | Multi-source adapters: WeebDex, MangaBaka, Atsumaru |
 | `sitemap` | Static sitemap generation |
 | `health` | Liveness/readiness for Caddy active health checks |
 | `jobs` | Cron: counter-flush (5min), cache-invalidation, cache-warmup, view-counter-reset |
