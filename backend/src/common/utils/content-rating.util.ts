@@ -22,7 +22,7 @@ export function normalizeContentRating(
   return VALID_RATINGS.has(lower) ? lower : DEFAULT_CONTENT_RATING;
 }
 
-/** Convert a boolean NSFW flag to a content rating (for legacy Comix imports). */
+/** Convert a boolean NSFW flag to a content rating for legacy import payloads. */
 export function nsfwToContentRating(isNsfw: boolean): ContentRating {
   return isNsfw ? 'erotica' : 'safe';
 }

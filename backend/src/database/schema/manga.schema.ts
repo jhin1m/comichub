@@ -34,9 +34,7 @@ export const importSourceEnum = pgEnum('import_source', [
   'mangabaka',
   'comick',
   'weebdex',
-  'comix',
   'atsumaru',
-  'mangaball',
 ]);
 export const contentRatingEnum = pgEnum('content_rating', [
   'safe',

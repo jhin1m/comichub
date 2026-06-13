@@ -204,6 +204,13 @@
       "when": 1778500006000,
       "tag": "0028_widen_manga_cover_for_mangabaka_urls",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1780023695622,
+      "tag": "0029_remove_retired_import_sources",
+      "breakpoints": true
     }
   ]
 }

@@ -12,12 +12,4 @@ export const importConfig = registerAs('import', () => ({
   atsumaru: {
     baseUrl: process.env.ATSUMARU_BASE_URL || 'https://atsu.moe',
   },
-  mangaball: {
-    baseUrl: process.env.MANGABALL_BASE_URL || 'https://mangaball.net',
-    languages: (process.env.MANGABALL_LANGUAGES || 'en')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean),
-    includeNsfw: process.env.MANGABALL_INCLUDE_NSFW === '1',
-  },
 }));
