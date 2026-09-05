@@ -5,6 +5,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { chapterApi } from '@/lib/api/chapter.api';
 import { ChapterReader } from '@/components/reader/chapter-reader';
+import { getReaderSettingsFromCookies } from '@/lib/reader-settings-cookie';
 import { buildMeta, JsonLd, buildBreadcrumbJsonLd, SITE_URL, SITE_NAME } from '@/lib/seo';
 
 interface Props {
@@ -21,7 +22,12 @@ export default async function ChapterReaderPage({ params }: Props) {
   if (!Number.isFinite(id) || id <= 0) notFound();
 
   try {
-    const [chapter, nav] = await getChapter(id);
+    // Layout settings must be known before the first paint, otherwise the
+    // reader renders longstrip and then jumps to the user's real mode.
+    const [[chapter, nav], readerSettings] = await Promise.all([
+      getChapter(id),
+      getReaderSettingsFromCookies(),
+    ]);
     return (
       <>
         <JsonLd data={buildBreadcrumbJsonLd([
@@ -34,6 +40,7 @@ export default async function ChapterReaderPage({ params }: Props) {
           nav={nav}
           slug={slug}
           mangaTitle={chapter.mangaTitle}
+          initialSettings={readerSettings}
         />
       </>
     );

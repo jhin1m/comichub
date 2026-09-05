@@ -1,80 +1,95 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import {
+  DEFAULT_READER_SETTINGS,
+  READER_SETTINGS_COOKIE,
+  READER_SETTINGS_COOKIE_PATH,
+  READER_SETTINGS_STORAGE_KEY,
+  normalizeReaderSettings,
+  pickImageSettings,
+  pickLayoutSettings,
+} from '@/types/reader-settings.types';
+import type { ReaderSettings } from '@/types/reader-settings.types';
 
-export type DisplayMode = 'single' | 'double' | 'longstrip';
+const COOKIE_MAX_AGE = 60 * 60 * 24 * 365; // 1 year
 
-export type FitMode = 'width' | 'height' | 'original';
-export type ReadingDirection = 'ltr' | 'rtl';
-export type ColorFilter = 'normal' | 'sepia' | 'warm' | 'cool';
-
-export interface ReaderSettings {
-  zoom: number;
-  displayMode: DisplayMode;
-  stripMargin: number;
-  fitMode: FitMode;
-  readingDirection: ReadingDirection;
-  colorFilter: ColorFilter;
-  brightness: number;
-  contrast: number;
-  saturation: number;
+function hasCookie(): boolean {
+  if (typeof document === 'undefined') return false;
+  return document.cookie.split('; ').some((c) => c.startsWith(`${READER_SETTINGS_COOKIE}=`));
 }
 
-const STORAGE_KEY = 'comichub:reader-settings';
+/** Persist layout fields where the server can read them on the next request. */
+function writeCookie(settings: ReaderSettings) {
+  if (typeof document === 'undefined') return;
+  const value = encodeURIComponent(JSON.stringify(pickLayoutSettings(settings)));
+  document.cookie = `${READER_SETTINGS_COOKIE}=${value}; path=${READER_SETTINGS_COOKIE_PATH}; max-age=${COOKIE_MAX_AGE}; SameSite=Lax`;
+}
 
-const defaults: ReaderSettings = {
-  zoom: 900,
-  displayMode: 'longstrip',
-  stripMargin: 0,
-  fitMode: 'width',
-  readingDirection: 'ltr',
-  colorFilter: 'normal',
-  brightness: 100,
-  contrast: 100,
-  saturation: 100,
-};
-
-function loadSettings(): ReaderSettings {
-  if (typeof window === 'undefined') return defaults;
+/** Persist filter fields; they never affect layout so the client owns them. */
+function writeLocalStorage(settings: ReaderSettings) {
   try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (!stored) return defaults;
-    const parsed = { ...defaults, ...JSON.parse(stored) };
-    // Migrate old vw-based zoom (30-200) to px-based max-width (400-1400).
-    // Threshold = ZOOM_MIN so any sub-range value snaps to default.
-    if (parsed.zoom < 400) parsed.zoom = defaults.zoom;
-    return parsed;
+    localStorage.setItem(READER_SETTINGS_STORAGE_KEY, JSON.stringify(pickImageSettings(settings)));
+  } catch { /* quota exceeded — ignore */ }
+}
+
+function readLocalStorage(): Partial<ReaderSettings> | null {
+  try {
+    const stored = localStorage.getItem(READER_SETTINGS_STORAGE_KEY);
+    return stored ? JSON.parse(stored) : null;
   } catch {
-    return defaults;
+    return null;
   }
 }
 
-/** Manages all reader settings with automatic localStorage persistence. */
-export function useReaderSettings() {
-  // Always start with defaults to match SSR, then hydrate from localStorage
-  const [settings, setSettings] = useState<ReaderSettings>(defaults);
-  const [hydrated, setHydrated] = useState(false);
+/**
+ * Manages reader settings, split across two stores:
+ * - layout fields come from a cookie so SSR renders the right mode immediately
+ * - filter fields come from localStorage, hydrated after mount
+ *
+ * @param initial layout settings read from the cookie by the RSC page
+ */
+export function useReaderSettings(initial: ReaderSettings = DEFAULT_READER_SETTINGS) {
+  // Server and first client render agree because `initial` came from the cookie.
+  const [settings, setSettings] = useState<ReaderSettings>(initial);
+  const hydratedRef = useRef(false);
 
-  // Hydrate from localStorage on mount (client only)
   useEffect(() => {
-    const stored = loadSettings();
-    setSettings(stored);
-    setHydrated(true);
+    const stored = readLocalStorage();
+    hydratedRef.current = true;
+    if (!stored) return;
+
+    setSettings((prev) => {
+      const fromStorage = normalizeReaderSettings({ ...prev, ...stored });
+      // The cookie owns layout, localStorage owns filters. Blobs written by the
+      // old all-in-localStorage version still carry layout fields — adopt them
+      // once, only while no cookie exists yet.
+      const layout = hasCookie() ? pickLayoutSettings(prev) : pickLayoutSettings(fromStorage);
+      const next = { ...layout, ...pickImageSettings(fromStorage) };
+      writeCookie(next);
+      writeLocalStorage(next); // also trims a legacy blob down to filter fields
+      return next;
+    });
   }, []);
-
-  // Persist on every change (skip the initial hydration write)
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-    } catch { /* quota exceeded — ignore */ }
-  }, [settings, hydrated]);
 
   const update = useCallback(<K extends keyof ReaderSettings>(key: K, value: ReaderSettings[K]) => {
-    setSettings((prev) => ({ ...prev, [key]: value }));
+    setSettings((prev) => {
+      const next = { ...prev, [key]: value };
+      // Skip persistence until hydration ran, so we never overwrite stored
+      // values with the SSR defaults.
+      if (hydratedRef.current) {
+        writeCookie(next);
+        writeLocalStorage(next);
+      }
+      return next;
+    });
   }, []);
 
-  const reset = useCallback(() => setSettings(defaults), []);
+  const reset = useCallback(() => {
+    setSettings(DEFAULT_READER_SETTINGS);
+    writeCookie(DEFAULT_READER_SETTINGS);
+    writeLocalStorage(DEFAULT_READER_SETTINGS);
+  }, []);
 
   /** CSS filter string derived from image settings. */
   const imageFilterStyle = buildFilterStyle(settings);

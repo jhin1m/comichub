@@ -23,23 +23,26 @@ import { ReaderSidebar } from '@/components/reader/reader-sidebar';
 import { ReaderSettingsModal } from '@/components/reader/reader-settings-modal';
 import { ChapterEndScreen } from '@/components/reader/chapter-end-screen';
 import type { ChapterWithImages, ChapterNavigation, TaxonomyItem } from '@/types/manga.types';
+import type { ReaderSettings } from '@/types/reader-settings.types';
 
 interface Props {
   chapter: ChapterWithImages;
   nav: ChapterNavigation;
   slug: string;
   mangaTitle: string;
+  /** Layout settings read from the cookie by the server, so SSR paints correctly. */
+  initialSettings: ReaderSettings;
 }
 
 const TAP_TIP_KEY = 'comichub:reader-tap-tip-seen';
 
-export function ChapterReader({ chapter, nav, slug, mangaTitle }: Props) {
+export function ChapterReader({ chapter, nav, slug, mangaTitle, initialSettings }: Props) {
   const router = useRouter();
   const { user } = useAuth();
   const { mutate } = useSWRConfig();
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const { settings, update, imageFilterStyle } = useReaderSettings();
+  const { settings, update, imageFilterStyle } = useReaderSettings(initialSettings);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
@@ -88,8 +91,9 @@ export function ChapterReader({ chapter, nav, slug, mangaTitle }: Props) {
     return [...filtered].sort((a, b) => a.order - b.order);
   }, [chapter.images, selectedGroupId]);
 
-  // Only use manual mode after mount (prevents hydration mismatch)
-  const isManualMode = mounted && settings.displayMode !== 'longstrip';
+  // Safe to read directly: displayMode comes from the cookie, so the server
+  // and the first client render agree.
+  const isManualMode = settings.displayMode !== 'longstrip';
 
   const { currentPage, setCurrentPage, setImageRef, goToPage } = usePageTracker({
     scrollRef, totalPages: sortedImages.length, manualMode: isManualMode,

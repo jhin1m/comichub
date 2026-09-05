@@ -10,7 +10,7 @@ import type {
   FitMode,
   ReadingDirection,
   ColorFilter,
-} from '@/hooks/use-reader-settings';
+} from '@/types/reader-settings.types';
 
 interface Props {
   open: boolean;
