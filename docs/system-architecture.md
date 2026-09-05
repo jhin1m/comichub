@@ -45,6 +45,7 @@ API prefix: `/api/v1`. All routes require auth by default.
 | HTTP headers | `helmet()` — HSTS, X-Content-Type-Options, X-Frame-Options: DENY, Referrer-Policy |
 | CSP | Enabled in production only; disabled in dev/test (would break Swagger UI) |
 | CORS | Explicit allowlist (never `origin: true`), `credentials: true` |
+| AI crawlers | `robots.txt` disallows GPTBot, CCBot, ClaudeBot, meta-externalagent, Bytespider (`SitemapService.buildRobotsTxt()`). Advisory only — bots that ignore it need a Cloudflare WAF rule. |
 
 **CORS allowlist (per env):**
 | Env | Origins |
@@ -206,6 +207,7 @@ See `docs/deployment-guide.md` for step-by-step. Summary: `sudo ./deploy/deploy.
 
 | Date | Change |
 |---|---|
+| 2026-09-05 | robots.txt now blocks AI training crawlers (GPTBot, CCBot, ClaudeBot, meta-externalagent, Bytespider) while keeping `User-agent: *` allowed. |
 | 2026-09-05 | Image edge caching: `Cache-Control: public, max-age=86400, stale-while-revalidate=604800` set on every S3/R2 image upload (`IMAGE_CACHE_CONTROL`). |
 | 2026-04-23 | Fuzzy search (pg_trgm): replaced ILIKE `%q%` with trigram word_similarity on generated normalized columns (`search_title`, `search_alt`). Diacritic-insensitive via `unaccent`, CJK substring via trigram n-grams. Env: `SEARCH_WORD_SIM_THRESHOLD` (default 0.25). Suggest Redis TTL 300s → 90s. |
 | 2026-04-20 | Sprint B security baseline: Helmet, CORS allowlist, trust-proxy=2, JWT fail-fast, OAuth code exchange, refresh-family, lockout, Turnstile fail-closed, SSRF util, sanitize-html whitelist, Redis graceful degradation |

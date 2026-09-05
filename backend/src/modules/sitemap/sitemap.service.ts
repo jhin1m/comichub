@@ -9,6 +9,20 @@ import { manga } from '../../database/schema/index.js';
 import { isNull } from 'drizzle-orm';
 import { encodeId } from '../../common/utils/short-id.util.js';
 
+/**
+ * Crawlers that scrape content to train LLMs. They provide no search traffic in
+ * return, so serving them is pure bandwidth cost — every page and cover image
+ * they fetch is paid for by us. robots.txt is advisory, not enforcement:
+ * well-behaved bots honour it, abusive ones need a Cloudflare WAF rule instead.
+ */
+const AI_CRAWLER_USER_AGENTS = [
+  'GPTBot',
+  'CCBot',
+  'ClaudeBot',
+  'meta-externalagent',
+  'Bytespider',
+] as const;
+
 @Injectable()
 export class SitemapService {
   private readonly logger = new Logger(SitemapService.name);
@@ -81,6 +95,9 @@ export class SitemapService {
   }
 
   private buildRobotsTxt(): string {
-    return `User-agent: *\nAllow: /\nSitemap: ${this.appUrl}/sitemap.xml`;
+    const blocked = AI_CRAWLER_USER_AGENTS.map(
+      (ua) => `User-agent: ${ua}\nDisallow: /\n`,
+    ).join('\n');
+    return `${blocked}\nUser-agent: *\nAllow: /\n\nSitemap: ${this.appUrl}/sitemap.xml\n`;
   }
 }
