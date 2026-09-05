@@ -9,6 +9,7 @@ import { DRIZZLE } from '../../database/drizzle.provider.js';
 import type { DrizzleDB } from '../../database/drizzle.provider.js';
 import { chapterImages, chapters } from '../../database/schema/index.js';
 import { safeHttpsFetch } from '../../common/utils/safe-http.util.js';
+import { IMAGE_CACHE_CONTROL } from '../../common/utils/cache-control.util.js';
 
 const MAX_WIDTH = 1200;
 const DOWNLOAD_TIMEOUT_MS = 30000;
@@ -172,6 +173,7 @@ export class ImageMirrorProcessor extends WorkerHost {
         Key: key,
         Body: buffer,
         ContentType: 'image/webp',
+        CacheControl: IMAGE_CACHE_CONTROL,
       }),
     );
   }

@@ -4,6 +4,7 @@ import { NotFoundException, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ChapterImageService } from './chapter-image.service.js';
 import { DRIZZLE } from '../../../database/drizzle.provider.js';
+import { IMAGE_CACHE_CONTROL } from '../../../common/utils/cache-control.util.js';
 
 vi.mock('@aws-sdk/client-s3', () => ({
   S3Client: class {
@@ -169,6 +170,22 @@ describe('ChapterImageService', () => {
       expect(result[1].pageNumber).toBe(2);
       expect(result[0].imageUrl).toContain('test-bucket');
       expect(mockDb.insert).toHaveBeenCalled();
+    });
+
+    it('should upload with a cacheable Cache-Control header', async () => {
+      mockDb.select.mockReturnValue(buildChain([{ id: 1 }]));
+      mockDb.delete.mockReturnValue(buildChain([]));
+      mockDb.insert.mockReturnValue(buildChain([]));
+
+      // Capture what actually reaches S3 — images are served straight from the
+      // bucket, so a missing Cache-Control means every view is a cache MISS.
+      const s3 = (service as any).s3;
+      s3.send = vi.fn().mockResolvedValue({});
+
+      await service.uploadImages(1, 1, [makeFile({ mimetype: 'image/jpeg' })]);
+
+      const putArgs = s3.send.mock.calls[0][0].args;
+      expect(putArgs.CacheControl).toBe(IMAGE_CACHE_CONTROL);
     });
 
     it('should support webp mime type', async () => {

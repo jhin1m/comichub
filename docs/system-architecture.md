@@ -123,6 +123,21 @@ Request → [L1 HTTP interceptor] → [L2 Redis service cache] → [L3 in-memory
 
 **TTL summary:** manga 180s · ranking 300s (HTTP) / 900s (service) · search 120s · taxonomy 600s · stats 3600s. Homepage ISR 180s, detail ISR 300s.
 
+### L0 — Edge cache for images (Cloudflare)
+
+Mirrored/uploaded images are served **directly from the S3/R2 public URL**, not through Caddy or a Next.js route handler — so the only origin-side cache lever is the object's own header, set at upload time.
+
+| Setting | Value | Where |
+|---|---|---|
+| `Cache-Control` | `public, max-age=86400, stale-while-revalidate=604800` | `common/utils/cache-control.util.ts` → `IMAGE_CACHE_CONTROL` |
+| Applied at | `ImageMirrorProcessor.uploadToS3()`, `ChapterImageService.uploadImages()` | on `PutObjectCommand` |
+
+`stale-while-revalidate` keeps the expired copy serving instantly while it refreshes in the background, so no request blocks on revalidation.
+
+**Not `immutable`**: keys are path-based (`manga/{mangaId}/chapters/{chapterId}/{page}.webp`), not content-addressed — re-uploading a page overwrites the same key and must stay revalidatable.
+
+**Applies to new uploads only.** Objects mirrored before this change keep their old (header-less) metadata until re-uploaded or re-headered in the bucket.
+
 **Invalidation:**
 - Event-driven: `chapter.created`, `manga.updated` → targeted `DEL`
 - Cron: `rankings:*` flushed every 5 min
@@ -191,5 +206,6 @@ See `docs/deployment-guide.md` for step-by-step. Summary: `sudo ./deploy/deploy.
 
 | Date | Change |
 |---|---|
+| 2026-09-05 | Image edge caching: `Cache-Control: public, max-age=86400, stale-while-revalidate=604800` set on every S3/R2 image upload (`IMAGE_CACHE_CONTROL`). |
 | 2026-04-23 | Fuzzy search (pg_trgm): replaced ILIKE `%q%` with trigram word_similarity on generated normalized columns (`search_title`, `search_alt`). Diacritic-insensitive via `unaccent`, CJK substring via trigram n-grams. Env: `SEARCH_WORD_SIM_THRESHOLD` (default 0.25). Suggest Redis TTL 300s → 90s. |
 | 2026-04-20 | Sprint B security baseline: Helmet, CORS allowlist, trust-proxy=2, JWT fail-fast, OAuth code exchange, refresh-family, lockout, Turnstile fail-closed, SSRF util, sanitize-html whitelist, Redis graceful degradation |

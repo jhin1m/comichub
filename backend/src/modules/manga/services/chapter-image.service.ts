@@ -15,6 +15,7 @@ import { eq } from 'drizzle-orm';
 import { DRIZZLE } from '../../../database/drizzle.provider.js';
 import type { DrizzleDB } from '../../../database/drizzle.provider.js';
 import { chapterImages, chapters } from '../../../database/schema/index.js';
+import { IMAGE_CACHE_CONTROL } from '../../../common/utils/cache-control.util.js';
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 const MAX_WIDTH = 1200;
@@ -83,6 +84,7 @@ export class ChapterImageService {
           Key: key,
           Body: processed,
           ContentType: file.mimetype,
+          CacheControl: IMAGE_CACHE_CONTROL,
         }),
       );
 
